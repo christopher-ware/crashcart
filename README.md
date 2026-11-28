@@ -1,48 +1,99 @@
 # CrashCart
 
-Raspberry Pi appliance that emulates a USB keyboard, mouse, mass storage and serial port toward an **air-gapped host**
-and captures its video, so a person, a script or an AI agent can operate it like a crash cart.
-See **[SPEC.md](SPEC.md)** for the full design.
+A Raspberry Pi appliance that acts as a **crash cart for air-gapped machines**. It plugs into the target host's USB and
+HDMI ports. To the host it looks like a USB keyboard, mouse, flash drive and serial port, and it captures the host's
+screen. A person (remote KVM in the browser), a script, or an AI agent can then operate the host without the host ever
+joining a network.
 
 ```
 host HDMI ──► [HDMI→CSI bridge (Zero 2 W) | UVC dongle/webcam (Pi 4)] ──► Pi ──► ustreamer ──► crashcartd API/UI
 host USB  ◄── keyboard / abs+rel mouse / mass storage / ACM serial (configfs gadget) ◄── crashcartd
 ```
 
+See **[SPEC.md](SPEC.md)** for the full design and **[api/CONTRACT.md](api/CONTRACT.md)** for the API.
+
+## Status
+
+**Early, not yet hardware-verified.** Use it on hosts where a stray keystroke can't do damage.
+
+| Done | Not yet |
+|---|---|
+| Spec, API contract v0.2, ADR for the core language (Rust) | Boot and soak test on a real Zero 2 W / Pi 4 |
+| `crashcartd` (Rust): HID keyboard/mouse, snapshot, WebSocket, hash-chained audit log; passes 29 contract tests | TLS, web UI, recording, script runner, AI agent mode |
+| USB gadget, capture, network and first-boot scripts | First-boot partitioning/secrets verified on hardware |
+| Bootable SD image: Raspberry Pi OS Lite (Debian 13 trixie, arm64), built with pi-gen | **On-device API:** `crashcartd` still expects a plaintext `CRASHCART_TOKEN`, but first boot stores only token hashes (`tokens.sha256`), so the service doesn't start on the image yet |
+| | Pi 5 support |
+
+## Hardware
+
+| Profile | Board | Video capture | USB to host |
+|---|---|---|---|
+| **A: pocket** | Raspberry Pi Zero 2 W | TC358743 HDMI→CSI-2 bridge (e.g. Geekworm C779/C790) plus a 15→22-pin ribbon. Max 1080p30 | The single micro-USB OTG port |
+| **B: bench** | Raspberry Pi 4 (2 GB+) | USB UVC capture dongle or webcam on a USB-A port | USB-C, through a **power/data splitter** so the Pi isn't powered by the host |
+
+The Zero 2 W has only one USB data port, so it can't use a USB capture dongle while acting as a keyboard/mouse. One image
+serves both boards and detects the capture source at boot. Use an SD card of 8 GB or more.
+
+## Install
+
+1. Download `crashcart-<ver>-arm64.img.xz` (or build it, see below) and flash it with Raspberry Pi Imager,
+   balenaEtcher, or:
+   ```bash
+   xz -dc crashcart-*.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress   # check sdX first!
+   ```
+   In Raspberry Pi Imager choose **Use custom** and skip its OS customisation: CrashCart has its own config file.
+2. Optional: before first boot, edit **`crashcart.toml`** on the card's `bootfs` partition from any PC. Set the network
+   mode (`off` | `wifi-ap` | `wifi-client` | `ethernet`), Wi-Fi credentials, the gadget profile (`full`, or `bios` for
+   fussy firmware) and the capture source. Any passwords you put here are hashed and wiped from the card on first boot.
+3. Boot the Pi. The **first boot provisions the device and reboots once**:
+   - grows root to 4 GiB and creates a `crashcart-data` partition in the rest of the card,
+   - generates the API token, admin password, Wi-Fi AP passphrase, TLS certificate and audit-signing key,
+   - makes the root filesystem read-only.
+4. Put the card back in a PC, read **`crashcart-credentials.txt`** from `bootfs`, and **delete it**.
+5. With the default `wifi-ap` mode, join the `crashcart-XXXXXX` network. The API will be at `10.42.0.1:443` once the
+   on-device token handling lands (see Status). TLS isn't in `crashcartd` yet, so it's plain HTTP on that port for now.
+
+SSH is disabled and the `ccadmin` account is locked. Every input action is written to a tamper-evident audit log.
+
+## Build the image
+
+Needs Linux with Docker, about 10 GB of free disk space and an internet connection. A build takes about an hour.
+
+```bash
+# x86_64 hosts only: arm64 emulation (Debian/Ubuntu)
+sudo apt-get install qemu-user-binfmt
+
+image/build.sh            # → deploy/crashcart-<git-describe>-arm64.img.xz + SHA256SUMS
+```
+
+`build.sh` clones pi-gen (`arm64` branch), adds the `image/stage-crashcart` stage, and bakes in the Rust `crashcartd`.
+It builds that binary first if `prototypes/rust/bin/crashcartd-arm64` is missing.
+
+## Develop
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r bench/requirements.txt
+CRASHCART_IMPL=rust .venv/bin/pytest -q bench/contract_test.py   # contract v0.2 (python/go frozen at v0.1)
+.venv/bin/python bench/bench.py rust                              # latency / memory benchmark
+```
+
+The tests run `crashcartd` against file-backed fake HID devices, so no Pi is needed.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `SPEC.md` | Requirements and design (draft for review) |
-| `api/CONTRACT.md` | Normative behavior contract for `crashcartd` (bake-off scope) |
+| `SPEC.md` | Requirements and design |
+| `api/CONTRACT.md` | Normative behavior contract for `crashcartd` |
+| `prototypes/rust/` | `crashcartd` core service (selected, see ADR 0001) |
+| `prototypes/{python,go}/` | Language bake-off prototypes, frozen at contract v0.1 |
 | `common/keymap/` | Shared HID keymap (`us.json`, generated by `gen_us.py`) |
 | `os/gadget/` | configfs USB composite gadget (`full` / `bios` profiles) |
 | `os/capture/` | Capture auto-detect + ustreamer launcher, 1080p30 EDID for the TC358743 |
 | `os/network/` | Network mode: `off` / `wifi-ap` / `wifi-client` / `ethernet` |
 | `os/firstboot/` | Data partition, secrets, TLS, audit key, read-only root |
 | `os/systemd/` | Units |
-| `os/config/crashcart.toml.example` | Boot-partition config (edit on any PC before first boot) |
-| `image/` | pi-gen custom stage + `build.sh` → `deploy/crashcart-<ver>-arm64.img.xz` |
-| `prototypes/rust/` | `crashcartd` core service (selected, ADR 0001) |
-| `prototypes/{python,go}/` | Bake-off prototypes, frozen at contract v0.1 |
+| `os/config/crashcart.toml.example` | Boot-partition config (copied to `bootfs/crashcart.toml`) |
+| `image/` | pi-gen stage and `build.sh` |
 | `docs/adr/` | Architecture decision records |
 | `bench/` | `contract_test.py` (correctness gate), `bench.py` (performance) |
-
-## Quick start (dev)
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install -r bench/requirements.txt
-CRASHCART_IMPL=rust .venv/bin/pytest -q bench/contract_test.py   # contract v0.2 (python/go frozen at v0.1)
-.venv/bin/python bench/bench.py python go rust
-```
-
-## Build the SD-card image
-
-```bash
-image/build.sh                            # needs Docker; bakes in the Rust crashcartd; output in deploy/
-xz -dc deploy/crashcart-*.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
-# or flash the .img.xz with Raspberry Pi Imager / balenaEtcher
-```
-
-Then edit `crashcart.toml` on the card's boot partition, boot the Pi, and read `crashcart-credentials.txt`
-from the boot partition on a PC (delete it afterwards).
