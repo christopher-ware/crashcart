@@ -22,6 +22,7 @@ cat > "${ROOTFS_DIR}/etc/crashcart/crashcartd.env" <<ENV
 CRASHCART_LISTEN=0.0.0.0:443
 CRASHCART_KEYMAP=/usr/lib/crashcart/keymap-us.json
 CRASHCART_AUDIT_DIR=/var/lib/crashcart/audit
+CRASHCART_TOKENS_FILE=/var/lib/crashcart/secrets/tokens.sha256
 ENV
 
 on_chroot <<'CHROOT'

@@ -19,7 +19,8 @@ use std::time::Duration;
 pub type Obj = Map<String, Value>;
 
 pub struct App {
-    token_hash: [u8; 32],
+    /// SHA-256 of every accepted bearer token (CRASHCART_TOKEN and/or CRASHCART_TOKENS_FILE). Plaintext is never kept.
+    token_hashes: Vec<[u8; 32]>,
     pub keymap: Keymap,
     /// Held for the whole action (including delay/hold sleeps and the audit append) so reports from
     /// concurrent requests never interleave and audit order matches HID order.
@@ -176,7 +177,9 @@ fn percent_decode(s: &str) -> Vec<u8> {
 
 impl App {
     fn token_ok(&self, tok: &[u8]) -> bool {
-        ct_eq(&hash32(tok), &self.token_hash)
+        let h = hash32(tok);
+        // Compare against every entry (no early exit) so timing doesn't reveal which one matched.
+        self.token_hashes.iter().fold(false, |ok, t| ok | ct_eq(&h, t))
     }
 
     fn authed(&self, headers: &HeaderMap, query: Option<&str>) -> bool {
@@ -453,18 +456,51 @@ fn die(code: i32, msg: &str) -> ! {
     std::process::exit(code)
 }
 
+/// Parses a tokens file (CONTRACT §1 [v0.3]): one `<sha256 hex of token> [role]` per line; blank and `#` lines skipped.
+fn parse_tokens_file(text: &str) -> Result<Vec<[u8; 32]>, String> {
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let hex = line.split_whitespace().next().unwrap_or("");
+        let bad = || format!("line {}: expected a 64-char hex SHA-256", n + 1);
+        if hex.len() != 64 {
+            return Err(bad());
+        }
+        let mut h = [0u8; 32];
+        for (i, b) in h.iter_mut().enumerate() {
+            *b = u8::from_str_radix(hex.get(2 * i..2 * i + 2).ok_or_else(bad)?, 16).map_err(|_| bad())?;
+        }
+        out.push(h);
+    }
+    Ok(out)
+}
+
 fn main() {
-    let token = std::env::var("CRASHCART_TOKEN").ok().filter(|t| !t.is_empty());
-    let Some(token) = token else { die(2, "CRASHCART_TOKEN is required") };
+    // Tokens: CRASHCART_TOKEN (plaintext, dev/tests) and/or CRASHCART_TOKENS_FILE (hashes, written by first boot).
+    let mut token_hashes = Vec::new();
+    if let Some(t) = std::env::var("CRASHCART_TOKEN").ok().filter(|t| !t.is_empty()) {
+        token_hashes.push(hash32(t.as_bytes()));
+    }
+    if let Some(path) = std::env::var("CRASHCART_TOKENS_FILE").ok().filter(|p| !p.is_empty()) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| die(2, &format!("CRASHCART_TOKENS_FILE {path}: {e}")));
+        token_hashes.extend(parse_tokens_file(&text).unwrap_or_else(|e| die(2, &format!("CRASHCART_TOKENS_FILE {path}: {e}"))));
+    }
+    if token_hashes.is_empty() {
+        die(2, "CRASHCART_TOKEN or CRASHCART_TOKENS_FILE is required");
+    }
     let listen = env("CRASHCART_LISTEN", "127.0.0.1:8080");
     let addr: std::net::SocketAddr = listen.parse().unwrap_or_else(|_| die(2, &format!("bad CRASHCART_LISTEN {listen:?}")));
     let keymap = Keymap::load(std::env::var("CRASHCART_KEYMAP").ok().filter(|v| !v.is_empty())).unwrap_or_else(|e| die(1, &e));
-    let actor = format!("token:{}", &audit::sha256_hex(token.as_bytes())[..8]);
+    // sha256_hex(token)[0:8] is just the first 4 bytes of the stored hash, so no plaintext is needed.
+    let actor = format!("token:{}", token_hashes[0][..4].iter().map(|b| format!("{b:02x}")).collect::<String>());
     let audit = audit::Audit::open(&env("CRASHCART_AUDIT_DIR", "/var/lib/crashcart/audit"), actor).unwrap_or_else(|e| die(1, &e));
     let url = env("CRASHCART_SNAPSHOT_URL", "http://127.0.0.1:8081/snapshot");
     let audit = Arc::new(std::sync::Mutex::new(audit));
     let app = Arc::new(App {
-        token_hash: hash32(token.as_bytes()),
+        token_hashes,
         keymap,
         hid: tokio::sync::Mutex::new(Hid::new(
             env("CRASHCART_HID_KEYBOARD", "/dev/hidg0"),

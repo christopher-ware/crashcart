@@ -24,8 +24,9 @@ CRASHCART_TOKEN=secret ./run.sh    # builds first if bin/crashcartd is missing, 
 - The crate registry is cached in the named volume `crashcart-cargo`. `target/` stays in the tree. The container
   runs as root because rustup's dirs are root-owned, then chowns `bin/`, `target/` and `Cargo.lock` back to the
   calling user.
-- Configuration comes only from the `CRASHCART_*` env vars in CONTRACT §1. A missing or empty `CRASHCART_TOKEN`
-  exits with code 2. A bad `CRASHCART_LISTEN` or `CRASHCART_SNAPSHOT_URL` also exits with 2. An unreadable keymap,
+- Configuration comes only from the `CRASHCART_*` env vars in CONTRACT §1. If neither `CRASHCART_TOKEN` nor
+  `CRASHCART_TOKENS_FILE` (SHA-256 hashes, contract v0.3) supplies a token, or the tokens file is unreadable or
+  malformed, it exits with code 2. Only token hashes are held in memory. A bad `CRASHCART_LISTEN` or `CRASHCART_SNAPSHOT_URL` also exits with 2. An unreadable keymap,
   an unusable audit dir or a bind failure exits with 1.
 - Keymap: `CRASHCART_KEYMAP` if set. Otherwise the loader tries `common/keymap/us.json` relative to the cwd,
   then relative to the binary (`bin/../../../common/...`), then `/usr/share/crashcart/keymap/us.json`, then a

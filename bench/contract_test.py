@@ -519,3 +519,62 @@ def test_v02_nonblocking_hid(tmp_path):
     finally:
         s.stop()
         os.close(rfd)
+
+
+# ---------------------------------------------------------------- v0.3: hashed tokens file
+
+def _exit_code(s: "Server") -> int:
+    run = ROOT / "prototypes" / IMPL / "run.sh"
+    p = subprocess.run([str(run)], env=s.env, cwd=ROOT / "prototypes" / IMPL, timeout=30,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return p.returncode
+
+
+def test_v03_tokens_file(tmp_path):
+    """First boot stores only SHA-256 hashes; the service must accept any listed token and nothing else."""
+    other = "second-token-xyz"
+    tf = tmp_path / "tokens.sha256"
+    tf.write_text("# written by crashcart-firstboot\n\n"
+                  f"{hashlib.sha256(TOKEN.encode()).hexdigest()} admin\n"
+                  f"{hashlib.sha256(other.encode()).hexdigest().upper()} control\n")
+    s = Server(tmp_path)
+    del s.env["CRASHCART_TOKEN"]
+    s.env["CRASHCART_TOKENS_FILE"] = str(tf)
+    s.start()
+    try:
+        assert s.post("/hid/keyboard/press", {"keys": ["a"]})[0] == 200
+        assert s.post("/hid/keyboard/press", {"keys": ["a"]}, token=other)[0] == 200
+        assert s.post("/hid/keyboard/press", {"keys": ["a"]}, token="wrong")[0] == 401
+        assert s.post("/hid/keyboard/press", {"keys": ["a"]}, token=hashlib.sha256(TOKEN.encode()).hexdigest())[0] == 401
+        recs = s.audit()
+        assert [r["actor"] for r in recs] == [ACTOR, ACTOR]   # per-process actor = first configured token
+    finally:
+        s.stop()
+
+
+def test_v03_token_and_file_combined(tmp_path):
+    other = "second-token-xyz"
+    tf = tmp_path / "tokens.sha256"
+    tf.write_text(hashlib.sha256(other.encode()).hexdigest() + "\n")
+    s = Server(tmp_path)
+    s.env["CRASHCART_TOKENS_FILE"] = str(tf)
+    s.start()
+    try:
+        assert s.post("/hid/keyboard/press", {"keys": ["a"]})[0] == 200
+        assert s.post("/hid/keyboard/press", {"keys": ["a"]}, token=other)[0] == 200
+        assert {r["actor"] for r in s.audit()} == {ACTOR}     # CRASHCART_TOKEN comes first
+    finally:
+        s.stop()
+
+
+@pytest.mark.parametrize("case", ["neither", "missing_file", "bad_hex", "short_hash", "only_comments"])
+def test_v03_token_config_errors(tmp_path, case):
+    s = Server(tmp_path)
+    del s.env["CRASHCART_TOKEN"]
+    tf = tmp_path / "tokens.sha256"
+    if case != "neither":
+        s.env["CRASHCART_TOKENS_FILE"] = str(tf)
+    content = {"bad_hex": "zz" * 32 + " admin\n", "short_hash": "ab" * 16 + "\n", "only_comments": "# none\n\n"}
+    if case in content:
+        tf.write_text(content[case])
+    assert _exit_code(s) == 2

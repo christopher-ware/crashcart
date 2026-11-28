@@ -18,11 +18,10 @@ See **[SPEC.md](SPEC.md)** for the full design and **[api/CONTRACT.md](api/CONTR
 
 | Done | Not yet |
 |---|---|
-| Spec, API contract v0.2, ADR for the core language (Rust) | Boot and soak test on a real Zero 2 W / Pi 4 |
-| `crashcartd` (Rust): HID keyboard/mouse, snapshot, WebSocket, hash-chained audit log; passes 29 contract tests | TLS, web UI, recording, script runner, AI agent mode |
+| Spec, API contract v0.3, ADR for the core language (Rust) | Boot and soak test on a real Zero 2 W / Pi 4 |
+| `crashcartd` (Rust): HID keyboard/mouse, snapshot, WebSocket, hash-chained audit log; passes 36 contract tests | TLS, web UI, recording, script runner, AI agent mode |
 | USB gadget, capture, network and first-boot scripts | First-boot partitioning/secrets verified on hardware |
-| Bootable SD image: Raspberry Pi OS Lite (Debian 13 trixie, arm64), built with pi-gen | **On-device API:** `crashcartd` still expects a plaintext `CRASHCART_TOKEN`, but first boot stores only token hashes (`tokens.sha256`), so the service doesn't start on the image yet |
-| | Pi 5 support |
+| Bootable SD image: Raspberry Pi OS Lite (Debian 13 trixie, arm64), built with pi-gen | Pi 5 support |
 
 ## Hardware
 
@@ -50,8 +49,9 @@ serves both boards and detects the capture source at boot. Use an SD card of 8 G
    - generates the API token, admin password, Wi-Fi AP passphrase, TLS certificate and audit-signing key,
    - makes the root filesystem read-only.
 4. Put the card back in a PC, read **`crashcart-credentials.txt`** from `bootfs`, and **delete it**.
-5. With the default `wifi-ap` mode, join the `crashcart-XXXXXX` network. The API will be at `10.42.0.1:443` once the
-   on-device token handling lands (see Status). TLS isn't in `crashcartd` yet, so it's plain HTTP on that port for now.
+5. With the default `wifi-ap` mode, join the `crashcart-XXXXXX` network. The API is at `10.42.0.1:443`. Use the API token from
+   the credentials file as `Authorization: Bearer <token>`. TLS isn't in `crashcartd` yet, so it's plain HTTP on that port
+   for now.
 
 SSH is disabled and the `ccadmin` account is locked. Every input action is written to a tamper-evident audit log.
 
@@ -73,7 +73,7 @@ It builds that binary first if `prototypes/rust/bin/crashcartd-arm64` is missing
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r bench/requirements.txt
-CRASHCART_IMPL=rust .venv/bin/pytest -q bench/contract_test.py   # contract v0.2 (python/go frozen at v0.1)
+CRASHCART_IMPL=rust .venv/bin/pytest -q bench/contract_test.py   # contract v0.3 (python/go frozen at v0.1)
 .venv/bin/python bench/bench.py rust                              # latency / memory benchmark
 ```
 

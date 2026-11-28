@@ -1,4 +1,7 @@
-# crashcartd contract (v0.2)
+# crashcartd contract (v0.3)
+
+> **v0.3 (2026-11-28):** the API token can also come from a file of SHA-256 hashes, so the device never stores
+> plaintext tokens (`CRASHCART_TOKENS_FILE`, §1 and §4). Rules new in v0.3 are marked **[v0.3]**.
 
 > **v0.2 (2026-11-27):** Rust was selected as the core-service language (see `docs/adr/0001-core-service-language.md`).
 > `prototypes/rust` is the reference implementation and MUST pass `bench/contract_test.py`. The Python and Go prototypes
@@ -13,7 +16,8 @@ document says. `bench/contract_test.py` checks it byte for byte.
 | Var | Default | Meaning |
 |---|---|---|
 | `CRASHCART_LISTEN` | `127.0.0.1:8080` | host:port to bind (plain HTTP for the bake-off) |
-| `CRASHCART_TOKEN` | — (**required**; exit code 2 if unset) | bearer token |
+| `CRASHCART_TOKEN` | unset | bearer token (plaintext; dev/tests) |
+| `CRASHCART_TOKENS_FILE` **[v0.3]** | unset | path to a file of accepted tokens' SHA-256 hashes (see below) |
 | `CRASHCART_HID_KEYBOARD` | `/dev/hidg0` | keyboard report sink |
 | `CRASHCART_HID_MOUSE_REL` | `/dev/hidg1` | relative mouse report sink |
 | `CRASHCART_HID_MOUSE_ABS` | `/dev/hidg2` | absolute mouse report sink |
@@ -21,6 +25,13 @@ document says. `bench/contract_test.py` checks it byte for byte.
 | `CRASHCART_SNAPSHOT_FILE` | unset | if set, serve this file as the snapshot instead of using the URL (dev mode) |
 | `CRASHCART_AUDIT_DIR` | `/var/lib/crashcart/audit` | audit directory (created if missing) |
 | `CRASHCART_KEYMAP` | `common/keymap/us.json` resolved relative to the repo; implementations may embed a copy | keymap |
+
+**[v0.3] Tokens.** At least one of `CRASHCART_TOKEN` / `CRASHCART_TOKENS_FILE` must supply a token; otherwise exit
+with code 2. Both may be set: their tokens are combined. The tokens file has one entry per line:
+`<sha256 hex of the token> [role]`. The hex is case-insensitive, the role is optional and ignored for now, and blank
+lines and lines starting with `#` are skipped. If the file can't be read, has a line whose first field isn't 64 hex
+characters, or has no entries while `CRASHCART_TOKEN` is unset, exit with code 2. On the device, first boot writes
+this file to `/var/lib/crashcart/secrets/tokens.sha256`.
 
 HID sinks: open each with `O_WRONLY|O_APPEND|O_CREAT|O_NONBLOCK` (so a plain file works in dev/CI). Write **each report in a
 single `write()` call**. Don't buffer across reports. Open lazily or at startup; if the open fails, HID endpoints
@@ -57,10 +68,12 @@ and the audit order always matches the order reports were written.
 
 ## 4. Auth
 
-Every endpoint except `GET /api/v1/health` requires `Authorization: Bearer <CRASHCART_TOKEN>`. WebSocket clients may
+Every endpoint except `GET /api/v1/health` requires `Authorization: Bearer <token>`, where `<token>` is any configured token **[v0.3]**. WebSocket clients may
 use the header **or** the `?token=` query parameter. On failure, return `401` with `{"error":"unauthorized"}`. Use a constant-time compare.
 
-`actor` (for audit) = `"token:" + sha256_hex(token)[0:8]`.
+`actor` (for audit) = `"token:" + sha256_hex(token)[0:8]`. **[v0.3]** It is fixed per process and uses the *first
+configured* token: `CRASHCART_TOKEN` if set, otherwise the first entry in the tokens file. Per-request actors arrive
+with roles (SPEC §14). Compare a presented token against **every** entry without an early exit.
 
 ## 5. Endpoints
 

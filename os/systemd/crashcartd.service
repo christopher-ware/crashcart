@@ -2,6 +2,8 @@
 Description=CrashCart core service (API, HID, MSD, serial, audit)
 After=crashcart-gadget.service crashcart-capture.service crashcart-network.service
 Requires=crashcart-gadget.service
+# tokens, TLS and audit live on the data partition (p3), mounted from fstab
+RequiresMountsFor=/var/lib/crashcart
 
 [Service]
 User=crashcart
