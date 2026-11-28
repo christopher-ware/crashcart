@@ -19,5 +19,6 @@ dtoverlay=tc358743
 
 [all]
 CFG
-# CMA for the CSI capture buffers; drop raspberrypi-sys-mods auto-resize (firstboot creates the data partition)
-sed -i -e 's| init=/usr/lib/raspberrypi-sys-mods/firstboot||' -e 's|$| cma=128M modules-load=dwc2,libcomposite|' "$BOOT/cmdline.txt"
+# CMA for the CSI capture buffers. Drop the auto-resize hooks: legacy init=…/firstboot and trixie's initramfs
+# "resize" token (it would grow p2 to the whole card; crashcart-firstboot sizes p2 to ROOT_SIZE and adds p3).
+sed -i -e 's| init=/usr/lib/raspberrypi-sys-mods/firstboot||' -e 's| resize\b||' -e 's|$| cma=128M modules-load=dwc2,libcomposite|' "$BOOT/cmdline.txt"

@@ -1,7 +1,7 @@
 # pi-gen config for CrashCart (sourced by pi-gen's build-docker.sh)
 IMG_NAME=crashcart
 PI_GEN_RELEASE="CrashCart"
-RELEASE=${RELEASE:-trixie}          # TODO(M2): confirm against current pi-gen arm64 branch
+RELEASE=${RELEASE:-trixie}          # matches pi-gen arm64 branch default (checked 2026-11-27)
 ARCH=arm64
 DEPLOY_COMPRESSION=xz
 COMPRESSION_LEVEL=6
