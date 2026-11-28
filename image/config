@@ -1,0 +1,17 @@
+# pi-gen config for CrashCart (sourced by pi-gen's build-docker.sh)
+IMG_NAME=crashcart
+PI_GEN_RELEASE="CrashCart"
+RELEASE=${RELEASE:-trixie}          # TODO(M2): confirm against current pi-gen arm64 branch
+ARCH=arm64
+DEPLOY_COMPRESSION=xz
+COMPRESSION_LEVEL=6
+LOCALE_DEFAULT=en_US.UTF-8
+KEYBOARD_KEYMAP=us
+KEYBOARD_LAYOUT="English (US)"
+TIMEZONE_DEFAULT=Etc/UTC
+TARGET_HOSTNAME=crashcart
+ENABLE_SSH=0
+DISABLE_FIRST_BOOT_USER_RENAME=1
+FIRST_USER_NAME=ccadmin
+# FIRST_USER_PASS is injected by build.sh (random, then locked in the image)
+STAGE_LIST="stage0 stage1 stage2 /pi-gen/stage-crashcart"

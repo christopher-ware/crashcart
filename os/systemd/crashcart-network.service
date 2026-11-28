@@ -1,0 +1,12 @@
+[Unit]
+Description=CrashCart network mode (off / wifi-ap / wifi-client / ethernet)
+After=NetworkManager.service crashcart-firstboot.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/crashcart/crashcart-network.sh
+
+[Install]
+WantedBy=multi-user.target

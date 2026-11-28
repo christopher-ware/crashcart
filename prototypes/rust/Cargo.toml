@@ -1,0 +1,28 @@
+[package]
+name = "crashcartd"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# Single-threaded runtime: only the reactor, timers and TCP. No fs (would spin up a blocking pool), no macros.
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync"] }
+# HTTP/1 + WebSocket server. Everything else (json extractor, query, form, matched-path, tracing...) is off.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+# Already in the tree via axum; used directly for the tiny snapshot proxy client (no hyper-util client pool).
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+# Default features only: Map = BTreeMap (sorted keys), which is exactly what canonical JSON needs.
+# NEVER enable "preserve_order" or "arbitrary_precision" here.
+serde_json = { version = "1", default-features = false, features = ["std"] }
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+incremental = false

@@ -1,0 +1,10 @@
+image/.pi-gen/
+deploy/
+prototypes/*/bin/
+prototypes/*/target/
+prototypes/python/.venv/
+__pycache__/
+.pytest_cache/
+.claude-flow/
+.swarm/
+bench/results-*.json

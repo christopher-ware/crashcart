@@ -1,0 +1,13 @@
+[Unit]
+Description=CrashCart USB composite gadget (HID/MSD/ACM)
+After=sys-kernel-config.mount crashcart-firstboot.service
+Requires=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/crashcart/crashcart-gadget.sh up
+ExecStop=/usr/lib/crashcart/crashcart-gadget.sh down
+
+[Install]
+WantedBy=multi-user.target

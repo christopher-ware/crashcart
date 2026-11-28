@@ -1,0 +1,41 @@
+[device]
+hostname = "crashcart"
+
+[network]
+mode = "wifi-ap"            # off | wifi-ap | wifi-client | ethernet
+[network.wifi_ap]
+ssid = "crashcart-{serial}" # {serial} = last 6 of CPU serial
+passphrase = ""             # empty => generated, written to crashcart-credentials.txt on boot partition
+channel = 6
+[network.wifi_client]
+ssid = ""
+passphrase = ""
+
+[auth]
+admin_password = ""         # plaintext here ONLY for provisioning; hashed + scrubbed from FAT on first boot
+api_tokens = []             # optional pre-provisioned bearer tokens (also scrubbed)
+
+[tls]
+mode = "self-signed"        # self-signed | provided (place cert/key on boot partition; moved to /var/lib/crashcart/tls)
+
+[gadget]
+profile = "full"            # full | bios (kbd + rel mouse only, max compatibility) | custom
+functions = ["keyboard", "mouse_rel", "mouse_abs", "mass_storage", "serial"]  # for profile=custom
+keyboard_layout = "us"      # host's layout: us | uk | de | fr ...
+
+[capture]
+source = "auto"             # auto | csi | uvc
+device = ""                 # override, e.g. /dev/video0
+resolution = "1920x1080"
+fps = 30
+quality = 80                # MJPEG quality
+webcam_calibration = ""     # "x0,y0;x1,y1;x2,y2;x3,y3" normalized corners (TL,TR,BR,BL) or set via UI
+
+[recording]
+enabled = true
+fps = 5                     # recording fps (H.264 HW encode where available)
+on_input_snapshot = true    # store a still at every input action (cheap, great for audit)
+retention_days = 30
+
+[audit]
+enabled = true              # cannot be disabled via API; only via boot config (and that change is itself logged)

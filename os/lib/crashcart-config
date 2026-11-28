@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""crashcart-config — read values from /boot/firmware/crashcart.toml with defaults.
+
+    crashcart-config get network.mode            -> prints scalar
+    crashcart-config get gadget.functions --list -> prints space-separated list
+    crashcart-config dump                        -> prints merged config as JSON
+"""
+import json, os, sys, tomllib, pathlib
+
+PATH = pathlib.Path(os.environ.get("CRASHCART_CONFIG", "/boot/firmware/crashcart.toml"))
+DEFAULTS = {
+    "device": {"hostname": "crashcart"},
+    "network": {"mode": "wifi-ap",
+                "wifi_ap": {"ssid": "crashcart-{serial}", "passphrase": "", "channel": 6},
+                "wifi_client": {"ssid": "", "passphrase": ""}},
+    "auth": {"admin_password": "", "api_tokens": []},
+    "tls": {"mode": "self-signed"},
+    "gadget": {"profile": "full", "functions": ["keyboard", "mouse_rel", "mouse_abs", "mass_storage", "serial"],
+               "keyboard_layout": "us"},
+    "capture": {"source": "auto", "device": "", "resolution": "1920x1080", "fps": 30, "quality": 80,
+                "webcam_calibration": ""},
+    "recording": {"enabled": True, "fps": 5, "on_input_snapshot": True, "retention_days": 30},
+    "audit": {"enabled": True},
+}
+
+def merge(a, b):
+    out = dict(a)
+    for k, v in b.items():
+        out[k] = merge(a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v
+    return out
+
+def load():
+    cfg = DEFAULTS
+    if PATH.exists():
+        with PATH.open("rb") as f:
+            cfg = merge(DEFAULTS, tomllib.load(f))
+    return cfg
+
+def main(argv):
+    cfg = load()
+    if len(argv) >= 2 and argv[0] == "get":
+        v = cfg
+        for part in argv[1].split("."):
+            if not isinstance(v, dict) or part not in v:
+                print(f"no such key: {argv[1]}", file=sys.stderr); return 1
+            v = v[part]
+        if "--list" in argv:
+            print(" ".join(map(str, v)))
+        elif isinstance(v, bool):
+            print("true" if v else "false")
+        elif isinstance(v, (dict, list)):
+            print(json.dumps(v))
+        else:
+            print(v)
+        return 0
+    if argv[:1] == ["dump"]:
+        print(json.dumps(cfg, indent=2)); return 0
+    print(__doc__, file=sys.stderr); return 2
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

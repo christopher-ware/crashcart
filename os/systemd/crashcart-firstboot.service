@@ -1,0 +1,13 @@
+[Unit]
+Description=CrashCart first-boot provisioning
+ConditionPathExists=!/var/lib/crashcart/.firstboot-done
+After=local-fs.target
+Before=crashcart-gadget.service crashcart-network.service crashcartd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/crashcart/crashcart-firstboot.sh
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target
